@@ -6,6 +6,7 @@ struct DesktopCardView: View {
     @ObservedObject var monitor: SystemMonitor
     let setSize: (DesktopCardSize) -> Void
     let toggleMemoryDetails: () -> Void
+    let toggleControlPanel: () -> Void
 
     private var snapshot: MetricSnapshot { monitor.desktopSnapshot }
 
@@ -47,6 +48,7 @@ struct DesktopCardView: View {
         .contentShape(Rectangle())
         .contextMenu {
             Button("立即刷新") { monitor.refreshNow() }
+            Button("打开控制面板") { toggleControlPanel() }
             Menu("卡片大小") {
                 Button("紧凑") { setSize(.compact) }
                 Button("标准") { setSize(.standard) }

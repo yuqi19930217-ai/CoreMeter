@@ -46,12 +46,24 @@ public struct MetricSnapshot: Sendable, Equatable {
         min(100, max(0, value.isFinite ? value : 0))
     }
 
-    public static func pressure(for percent: Double) -> MemoryPressure {
-        switch percent {
-        case 85...: return .critical
-        case 70..<85: return .elevated
-        default: return .normal
-        }
+    public static func usedMemoryBytes(
+        totalBytes: UInt64,
+        freePageCount: UInt64,
+        cachedFilePageCount: UInt64,
+        pageSize: UInt64
+    ) -> UInt64 {
+        guard totalBytes > 0, pageSize > 0 else { return 0 }
+
+        let (reclaimablePages, pageCountOverflow) = freePageCount.addingReportingOverflow(
+            cachedFilePageCount
+        )
+        guard !pageCountOverflow else { return 0 }
+
+        let (reclaimableBytes, byteCountOverflow) = reclaimablePages.multipliedReportingOverflow(
+            by: pageSize
+        )
+        guard !byteCountOverflow else { return 0 }
+        return totalBytes > reclaimableBytes ? totalBytes - reclaimableBytes : 0
     }
 }
 

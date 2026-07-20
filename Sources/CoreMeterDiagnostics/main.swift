@@ -1,4 +1,5 @@
 import CoreMeterCore
+import Darwin
 import Foundation
 
 func fail(_ message: String) -> Never {
@@ -8,8 +9,13 @@ func fail(_ message: String) -> Never {
 
 guard MetricSnapshot.clamp(-1) == 0,
       MetricSnapshot.clamp(150) == 100,
-      MetricSnapshot.pressure(for: 70) == .elevated,
-      MetricSnapshot.pressure(for: 85) == .critical else {
+      MetricSnapshot.usedMemoryBytes(
+          totalBytes: 16_384,
+          freePageCount: 1,
+          cachedFilePageCount: 1,
+          pageSize: 4_096
+      ) == 8_192,
+      ProcessResourceReader.physicalFootprintBytes(for: getpid()) != nil else {
     fail("数值边界逻辑异常")
 }
 

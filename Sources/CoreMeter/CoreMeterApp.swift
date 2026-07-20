@@ -8,7 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         state.start()
-        statusItemController = StatusItemController(state: state)
+        let controller = StatusItemController(state: state)
+        statusItemController = controller
     }
 
     func applicationWillTerminate(_ notification: Notification) {

@@ -1,4 +1,5 @@
 import AppKit
+import CoreMeterCore
 import Darwin
 import Foundation
 import SwiftUI
@@ -20,9 +21,9 @@ private enum ProcessMemoryScanner {
         var grouped: [String: UInt64] = [:]
         for pid in pids.prefix(Int(processCount)) where pid > 0 {
             guard let bundlePath = applicationBundlePath(for: pid),
-                  let residentBytes = residentMemory(for: pid),
-                  residentBytes > 0 else { continue }
-            grouped[bundlePath, default: 0] += residentBytes
+                  let footprintBytes = ProcessResourceReader.physicalFootprintBytes(for: pid),
+                  footprintBytes > 0 else { continue }
+            grouped[bundlePath, default: 0] += footprintBytes
         }
         return grouped
     }
@@ -34,16 +35,6 @@ private enum ProcessMemoryScanner {
         let executablePath = String(cString: buffer)
         guard let range = executablePath.range(of: ".app/") else { return nil }
         return String(executablePath[..<range.lowerBound]) + ".app"
-    }
-
-    private static func residentMemory(for pid: pid_t) -> UInt64? {
-        var info = proc_taskinfo()
-        let expectedSize = Int32(MemoryLayout<proc_taskinfo>.stride)
-        let actualSize = withUnsafeMutablePointer(to: &info) {
-            proc_pidinfo(pid, PROC_PIDTASKINFO, 0, $0, expectedSize)
-        }
-        guard actualSize == expectedSize else { return nil }
-        return info.pti_resident_size
     }
 }
 

@@ -7,11 +7,13 @@ Bundle ID：`io.github.yuqi19930217-ai.CoreMeter`
 ## 功能
 
 - 全系统 CPU 使用率
-- 物理内存占用与内存压力
+- 与“活动监视器”口径一致的物理内存占用
 - Apple Silicon GPU 使用率
 - 菜单栏最近 60 秒历史曲线
 - 桌面卡片每 5 秒更新，可拖动、缩放并吸附屏幕边缘和网格
-- 点击内存查看应用及辅助进程的内存占用排行
+- 点击内存查看应用及辅助进程按 physical footprint 汇总的内存排行
+- 菜单栏面板打开时每秒采样，关闭后自动降为 5 秒以减少常驻功耗
+- 菜单栏图标被系统临时隐藏时，可右键桌面卡片选择“打开控制面板”
 - 可选登录时启动
 - GPU 不可用时独立降级，不影响 CPU 和内存
 - 不联网、不上传遥测、不读取用户文档
@@ -22,6 +24,8 @@ Bundle ID：`io.github.yuqi19930217-ai.CoreMeter`
 - Apple Silicon 或 Intel 64 位 Mac
 
 Intel Mac 可以使用 CPU 和内存监控；GPU 数据仅支持能够通过 `AGXAccelerator` 提供利用率数据的 Apple Silicon Mac。
+
+带刘海的 MacBook 或菜单较长的前台应用可能因为菜单栏空间不足而临时隐藏第三方状态项。这是 macOS 的系统行为；可按住 Command 将 CoreMeter 图标拖到菜单栏右侧，并使用桌面卡片右键菜单作为备用入口。
 
 ## 本地构建
 
