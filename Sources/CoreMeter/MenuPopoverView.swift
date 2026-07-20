@@ -5,10 +5,12 @@ import SwiftUI
 struct MenuPopoverView: View {
     @ObservedObject var state: AppState
     @ObservedObject private var monitor: SystemMonitor
+    let onClose: (() -> Void)?
 
-    init(state: AppState) {
+    init(state: AppState, onClose: (() -> Void)? = nil) {
         self.state = state
         self.monitor = state.monitor
+        self.onClose = onClose
     }
 
     var body: some View {
@@ -27,6 +29,15 @@ struct MenuPopoverView: View {
                 Circle()
                     .fill(monitor.isRunning ? MeterTheme.signal : MeterTheme.critical)
                     .frame(width: 7, height: 7)
+                if let onClose {
+                    Button {
+                        onClose()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(MeterTheme.secondaryText)
+                }
             }
             .padding(18)
 

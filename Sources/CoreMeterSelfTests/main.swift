@@ -1,4 +1,5 @@
 import CoreMeterCore
+import Darwin
 import Foundation
 
 private var failures: [String] = []
@@ -29,10 +30,37 @@ check(clampedSnapshot.cpuPercent == 0, "CPU 快照没有限制下界")
 check(clampedSnapshot.memoryPercent == 100, "内存快照没有限制上界")
 check(clampedSnapshot.gpuPercent == 48.5, "GPU 正常值被修改")
 
-check(MetricSnapshot.pressure(for: 69.9) == .normal, "正常内存压力边界异常")
-check(MetricSnapshot.pressure(for: 70) == .elevated, "偏高内存压力边界异常")
-check(MetricSnapshot.pressure(for: 84.9) == .elevated, "偏高内存压力上界异常")
-check(MetricSnapshot.pressure(for: 85) == .critical, "紧张内存压力边界异常")
+let gibibyte = UInt64(1_073_741_824)
+let usedMemory = MetricSnapshot.usedMemoryBytes(
+    totalBytes: 16 * gibibyte,
+    freePageCount: gibibyte / 4_096,
+    cachedFilePageCount: 2 * gibibyte / 4_096,
+    pageSize: 4_096
+)
+check(usedMemory == 13 * gibibyte, "活动监视器口径的已用内存计算异常")
+check(
+    MetricSnapshot.usedMemoryBytes(
+        totalBytes: gibibyte,
+        freePageCount: gibibyte / 4_096,
+        cachedFilePageCount: gibibyte / 4_096,
+        pageSize: 4_096
+    ) == 0,
+    "可回收内存超过总内存时没有安全限制"
+)
+check(
+    MetricSnapshot.usedMemoryBytes(
+        totalBytes: gibibyte,
+        freePageCount: 1,
+        cachedFilePageCount: 1,
+        pageSize: 0
+    ) == 0,
+    "无效页大小没有安全降级"
+)
+
+check(
+    ProcessResourceReader.physicalFootprintBytes(for: getpid()) != nil,
+    "无法读取当前进程的 physical footprint"
+)
 
 let sampler = SystemSampler()
 _ = sampler.sample()

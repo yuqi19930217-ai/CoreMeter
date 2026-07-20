@@ -1,6 +1,44 @@
 import Darwin
+import Dispatch
 import Foundation
 import IOKit
+
+private final class SystemMemoryPressureMonitor: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pressure: MemoryPressure = .normal
+    private let source: DispatchSourceMemoryPressure
+
+    init() {
+        let source = DispatchSource.makeMemoryPressureSource(
+            eventMask: [.normal, .warning, .critical],
+            queue: DispatchQueue(label: "io.github.coremeter.memory-pressure", qos: .utility)
+        )
+        self.source = source
+        source.setEventHandler { [weak self, weak source] in
+            guard let self, let event = source?.data else { return }
+            let pressure: MemoryPressure
+            if event.contains(.critical) {
+                pressure = .critical
+            } else if event.contains(.warning) {
+                pressure = .elevated
+            } else {
+                pressure = .normal
+            }
+            self.lock.withLock {
+                self.pressure = pressure
+            }
+        }
+        source.resume()
+    }
+
+    deinit {
+        source.cancel()
+    }
+
+    var current: MemoryPressure {
+        lock.withLock { pressure }
+    }
+}
 
 public final class SystemSampler {
     private struct CPUTicks {
@@ -9,8 +47,11 @@ public final class SystemSampler {
     }
 
     private var previousTicks: CPUTicks?
+    private let memoryPressureMonitor = SystemMemoryPressureMonitor()
 
-    public init() {}
+    public init() {
+        previousTicks = Self.readCPUTicks()
+    }
 
     public func sample() -> MetricSnapshot {
         let cpu = sampleCPU()
@@ -22,12 +63,12 @@ public final class SystemSampler {
             gpuPercent: sampleGPU(),
             usedMemoryBytes: memory.used,
             totalMemoryBytes: memory.total,
-            memoryPressure: MetricSnapshot.pressure(for: memory.percent ?? 0)
+            memoryPressure: memoryPressureMonitor.current
         )
     }
 
     private func sampleCPU() -> Double? {
-        guard let current = readCPUTicks() else { return nil }
+        guard let current = Self.readCPUTicks() else { return nil }
         defer { previousTicks = current }
         guard let previous = previousTicks else { return nil }
 
@@ -37,7 +78,7 @@ public final class SystemSampler {
         return Double(busyDelta) / Double(totalDelta) * 100
     }
 
-    private func readCPUTicks() -> CPUTicks? {
+    private static func readCPUTicks() -> CPUTicks? {
         var cpuInfo: processor_info_array_t?
         var cpuInfoCount: mach_msg_type_number_t = 0
         var cpuCount: natural_t = 0
@@ -62,10 +103,10 @@ public final class SystemSampler {
 
         for cpu in 0..<Int(cpuCount) {
             let base = cpu * statesPerCPU
-            let user = UInt64(info[base + Int(CPU_STATE_USER)])
-            let system = UInt64(info[base + Int(CPU_STATE_SYSTEM)])
-            let nice = UInt64(info[base + Int(CPU_STATE_NICE)])
-            let idle = UInt64(info[base + Int(CPU_STATE_IDLE)])
+            let user = UInt64(UInt32(bitPattern: info[base + Int(CPU_STATE_USER)]))
+            let system = UInt64(UInt32(bitPattern: info[base + Int(CPU_STATE_SYSTEM)]))
+            let nice = UInt64(UInt32(bitPattern: info[base + Int(CPU_STATE_NICE)]))
+            let idle = UInt64(UInt32(bitPattern: info[base + Int(CPU_STATE_IDLE)]))
             busy += user + system + nice
             total += user + system + nice + idle
         }
@@ -87,12 +128,14 @@ public final class SystemSampler {
         guard result == KERN_SUCCESS else { return (nil, nil, nil) }
 
         let pageSize = UInt64(vm_kernel_page_size)
-        let active = UInt64(stats.active_count) * pageSize
-        let wired = UInt64(stats.wire_count) * pageSize
-        let compressed = UInt64(stats.compressor_page_count) * pageSize
-        let used = active + wired + compressed
         let total = ProcessInfo.processInfo.physicalMemory
-        guard total > 0 else { return (nil, used, nil) }
+        guard total > 0 else { return (nil, nil, nil) }
+        let used = MetricSnapshot.usedMemoryBytes(
+            totalBytes: total,
+            freePageCount: UInt64(stats.free_count),
+            cachedFilePageCount: UInt64(stats.external_page_count),
+            pageSize: pageSize
+        )
         return (Double(used) / Double(total) * 100, used, total)
     }
 

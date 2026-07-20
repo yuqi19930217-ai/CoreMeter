@@ -30,7 +30,7 @@ final class AppState: ObservableObject {
 
     func start() {
         monitor.start()
-        let coordinator = DesktopPanelCoordinator(monitor: monitor)
+        let coordinator = DesktopPanelCoordinator(state: self)
         panelCoordinator = coordinator
         if desktopCardVisible {
             coordinator.show()

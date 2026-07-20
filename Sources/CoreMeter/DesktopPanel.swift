@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import CoreMeterCore
+import OSLog
 import SwiftUI
 
 enum DesktopCardSize: CaseIterable {
@@ -105,16 +106,92 @@ private final class MemoryPanelCoordinator {
 }
 
 @MainActor
+private final class DesktopControlPanelCoordinator {
+    private var panel: MemoryDetailsPanel!
+    private let monitor: SystemMonitor
+    private let gap: CGFloat = 10
+    private let logger = Logger(
+        subsystem: "io.github.yuqi19930217-ai.CoreMeter",
+        category: "desktop-control-panel"
+    )
+
+    init(state: AppState) {
+        monitor = state.monitor
+        let size = NSSize(width: 340, height: 408)
+        let controlPanel = MemoryDetailsPanel(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel = controlPanel
+
+        controlPanel.isOpaque = false
+        controlPanel.backgroundColor = .clear
+        controlPanel.hasShadow = true
+        controlPanel.hidesOnDeactivate = false
+        controlPanel.isFloatingPanel = true
+        controlPanel.becomesKeyOnlyIfNeeded = true
+        controlPanel.level = .floating
+        controlPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        controlPanel.contentView = NSHostingView(
+            rootView: MenuPopoverView(
+                state: state,
+                onClose: { [weak self] in self?.hide() }
+            )
+        )
+        controlPanel.onCancel = { [weak self] in self?.hide() }
+        controlPanel.setContentSize(size)
+    }
+
+    var isVisible: Bool { panel.isVisible }
+
+    func toggle(relativeTo anchor: NSWindow) {
+        panel.isVisible ? hide() : show(relativeTo: anchor)
+    }
+
+    func show(relativeTo anchor: NSWindow) {
+        reposition(relativeTo: anchor)
+        monitor.beginInteractiveSampling()
+        panel.orderFrontRegardless()
+        logger.info("Desktop control panel shown; visible=\(self.panel.isVisible, privacy: .public), frame=\(NSStringFromRect(self.panel.frame), privacy: .public)")
+    }
+
+    func hide() {
+        guard panel.isVisible else { return }
+        panel.orderOut(nil)
+        monitor.endInteractiveSampling()
+        logger.info("Desktop control panel hidden")
+    }
+
+    func reposition(relativeTo anchor: NSWindow) {
+        guard let screen = anchor.screen ?? NSScreen.main else { return }
+        let visible = screen.visibleFrame
+        let anchorFrame = anchor.frame
+        var x = anchorFrame.maxX + gap
+        if x + panel.frame.width > visible.maxX {
+            x = anchorFrame.minX - panel.frame.width - gap
+        }
+        x = min(visible.maxX - panel.frame.width, max(visible.minX, x))
+        let preferredY = anchorFrame.maxY - panel.frame.height
+        let y = min(visible.maxY - panel.frame.height, max(visible.minY, preferredY))
+        panel.setFrameOrigin(NSPoint(x: x, y: y))
+    }
+}
+
+@MainActor
 final class DesktopPanelCoordinator: NSObject, NSWindowDelegate {
     private let panel: NSPanel
     private let memoryPanel = MemoryPanelCoordinator()
+    private let controlPanel: DesktopControlPanelCoordinator
     private let frameKey = "desktopCardFrame.v2"
     private var snapWorkItem: DispatchWorkItem?
     private var isSnapping = false
     private var mouseUpMonitor: Any?
     private var movedSinceMouseDown = false
 
-    init(monitor: SystemMonitor) {
+    init(state: AppState) {
+        controlPanel = DesktopControlPanelCoordinator(state: state)
         let size = DesktopCardSize.standard.size
         panel = NSPanel(
             contentRect: NSRect(origin: .zero, size: size),
@@ -136,9 +213,10 @@ final class DesktopPanelCoordinator: NSObject, NSWindowDelegate {
         panel.delegate = self
         panel.contentView = NSHostingView(
             rootView: DesktopCardView(
-                monitor: monitor,
+                monitor: state.monitor,
                 setSize: { [weak self] preset in self?.setSize(preset) },
-                toggleMemoryDetails: { [weak self] in self?.toggleMemoryDetails() }
+                toggleMemoryDetails: { [weak self] in self?.toggleMemoryDetails() },
+                toggleControlPanel: { [weak self] in self?.toggleControlPanel() }
             )
         )
         panel.setContentSize(size)
@@ -165,6 +243,7 @@ final class DesktopPanelCoordinator: NSObject, NSWindowDelegate {
 
     func hide() {
         memoryPanel.hide()
+        controlPanel.hide()
         panel.orderOut(nil)
     }
 
@@ -179,6 +258,7 @@ final class DesktopPanelCoordinator: NSObject, NSWindowDelegate {
         if memoryPanel.isVisible {
             memoryPanel.reposition(relativeTo: panel)
         }
+        controlPanel.reposition(relativeTo: panel)
         movedSinceMouseDown = true
         scheduleSnap()
     }
@@ -188,10 +268,25 @@ final class DesktopPanelCoordinator: NSObject, NSWindowDelegate {
         if memoryPanel.isVisible {
             memoryPanel.reposition(relativeTo: panel)
         }
+        controlPanel.reposition(relativeTo: panel)
     }
 
     private func toggleMemoryDetails() {
+        if !memoryPanel.isVisible {
+            controlPanel.hide()
+        }
         memoryPanel.toggle(relativeTo: panel)
+    }
+
+    private func toggleControlPanel() {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard let self else { return }
+            if !self.controlPanel.isVisible {
+                self.memoryPanel.hide()
+            }
+            self.controlPanel.toggle(relativeTo: self.panel)
+        }
     }
 
     private func setSize(_ preset: DesktopCardSize) {
@@ -203,6 +298,7 @@ final class DesktopPanelCoordinator: NSObject, NSWindowDelegate {
         if memoryPanel.isVisible {
             memoryPanel.reposition(relativeTo: panel)
         }
+        controlPanel.reposition(relativeTo: panel)
     }
 
     private func scheduleSnap() {
@@ -242,6 +338,7 @@ final class DesktopPanelCoordinator: NSObject, NSWindowDelegate {
         if memoryPanel.isVisible {
             memoryPanel.reposition(relativeTo: panel)
         }
+        controlPanel.reposition(relativeTo: panel)
         saveFrame()
     }
 
